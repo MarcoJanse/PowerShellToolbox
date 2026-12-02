@@ -130,7 +130,7 @@ Describe 'Search-EntraIDSignInLogs.ps1 (behavior)' {
         It 'returns entries newest first with the expected properties' {
             $result = @(& $script:RunnablePath -UserPrincipalName 'a@contoso.com')
             $result.Count | Should -Be 2
-            $result[0].Err | Should -Be 50074
+            $result[0].ErrorCode | Should -Be 50074
             $result[0].LocalTime | Should -BeGreaterThan $result[1].LocalTime
             $result[0].FailedCA | Should -Be 'Require MFA'
             $result[0].AppliedCA | Should -Be 'Require MFA=failure; Block legacy=success'

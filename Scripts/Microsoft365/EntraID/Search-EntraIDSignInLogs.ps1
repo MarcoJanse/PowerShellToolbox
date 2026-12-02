@@ -90,7 +90,7 @@ process {
           Sort-Object CreatedDateTime -Descending |
           Select-Object @{n='LocalTime';e={$_.CreatedDateTime.ToLocalTime()}},
             UserPrincipalName, AppDisplayName,
-            @{n='Err';e={$_.Status.ErrorCode}},
+            @{n='ErrorCode';e={$_.Status.ErrorCode}},
             ConditionalAccessStatus,
             @{n='FailedCA';e={ ($_.AppliedConditionalAccessPolicies | Where-Object Result -eq 'failure' | ForEach-Object DisplayName) -join '; ' }},
             @{n='AppliedCA';e={ ($_.AppliedConditionalAccessPolicies | Where-Object Result -ne 'notApplied' | ForEach-Object { "$($_.DisplayName)=$($_.Result)" }) -join '; ' }}
