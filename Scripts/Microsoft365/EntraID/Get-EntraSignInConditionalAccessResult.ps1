@@ -32,23 +32,23 @@ System.Management.Automation.PSCustomObject. One object per sign-in event.
 
 .EXAMPLE
 Connect-MgGraph -Scopes 'AuditLog.Read.All', 'Directory.Read.All'
-.\Search-EntraIDSignInLogs.ps1 -UserPrincipalName 'user@contoso.com' -TimeFrame 48 | Out-GridView -Title 'Entra ID sign-ins'
+.\Get-EntraSignInConditionalAccessResult.ps1 -UserPrincipalName 'user@contoso.com' -TimeFrame 48 | Out-GridView -Title 'Entra ID sign-ins'
 
 Shows the last 48 hours of sign-ins in an interactive, filterable grid window
 (Out-GridView needs a desktop session).
 
 .EXAMPLE
-.\Search-EntraIDSignInLogs.ps1 -UserPrincipalName 'user@contoso.com' | Export-Csv -Path .\SignInLogs.csv -NoTypeInformation -Encoding UTF8
+.\Get-EntraSignInConditionalAccessResult.ps1 -UserPrincipalName 'user@contoso.com' | Export-Csv -Path .\SignInLogs.csv -NoTypeInformation -Encoding UTF8
 
 Exports the last 24 hours (the default) of sign-ins to a CSV file.
 
 .EXAMPLE
-.\Search-EntraIDSignInLogs.ps1 -UserPrincipalName 'user@contoso.com' | Where-Object { $_.Err -ne 0 } | Export-Csv -Path .\FailedSignIns.csv -NoTypeInformation
+.\Get-EntraSignInConditionalAccessResult.ps1 -UserPrincipalName 'user@contoso.com' | Where-Object { $_.Err -ne 0 } | Export-Csv -Path .\FailedSignIns.csv -NoTypeInformation
 
 Exports only the failed sign-ins (non-zero error code).
 
 .EXAMPLE
-'a@contoso.com', 'b@contoso.com' | .\Search-EntraIDSignInLogs.ps1 -TimeFrame 12 | Export-Csv -Path .\SignInLogs.csv -NoTypeInformation
+'a@contoso.com', 'b@contoso.com' | .\Get-EntraSignInConditionalAccessResult.ps1 -TimeFrame 12 | Export-Csv -Path .\SignInLogs.csv -NoTypeInformation
 
 Queries several users through the pipeline and exports their combined results.
 

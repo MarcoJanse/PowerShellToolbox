@@ -1,7 +1,7 @@
 ﻿#Requires -Modules @{ ModuleName = 'Pester'; ModuleVersion = '6.0.0' }
 <#
 .SYNOPSIS
-Pester 6 tests for Search-EntraIDSignInLogs.ps1.
+Pester 6 tests for Get-EntraSignInConditionalAccessResult.ps1.
 
 .DESCRIPTION
 Static checks (parse, parameters, help) plus behavior tests that run a copy of the script
@@ -9,7 +9,7 @@ with the '#Requires' line removed and the Graph cmdlets mocked. Never connects t
 and does not need the Microsoft.Graph modules.
 
 Run:
-    Invoke-Pester -Path .\Tests\Scripts\Search-EntraIDSignInLogs.Tests.ps1 -Output Detailed
+    Invoke-Pester -Path .\Tests\Scripts\Get-EntraSignInConditionalAccessResult.Tests.ps1 -Output Detailed
 
 Version: 1.0
 Last modified on: 2026-12-02
@@ -20,7 +20,7 @@ BeforeAll {
     # BeforeAll runs once before any test. It locates the script under test, parses it
     # for the static checks, builds a runnable copy and defines the Graph stubs/helpers.
     # Locate the script relative to this test file (Tests\Scripts -> repo root).
-    $script:ScriptPath = Join-Path $PSScriptRoot '..\..\Scripts\Microsoft365\EntraID\Search-EntraIDSignInLogs.ps1' |
+    $script:ScriptPath = Join-Path $PSScriptRoot '..\..\Scripts\Microsoft365\EntraID\Get-EntraSignInConditionalAccessResult.ps1' |
         Resolve-Path | Select-Object -ExpandProperty Path
 
     # Parse the script into an AST (syntax tree) without running it. The static tests
@@ -31,7 +31,7 @@ BeforeAll {
     $script:ParseErrors = @($parseErrors)
 
     # Run a copy without '#Requires' so the Graph modules are not needed
-    $script:RunnablePath = Join-Path $TestDrive 'Search-EntraIDSignInLogs.ps1'
+    $script:RunnablePath = Join-Path $TestDrive 'Get-EntraSignInConditionalAccessResult.ps1'
     Get-Content -LiteralPath $script:ScriptPath |
         Where-Object { $_ -notmatch '^\s*#Requires' } |
         Set-Content -LiteralPath $script:RunnablePath
@@ -65,7 +65,7 @@ BeforeAll {
 
 # Static tests: only read the script, never execute it. They catch broken edits early
 # (syntax errors, removed parameters, lost help text).
-Describe 'Search-EntraIDSignInLogs.ps1 (static)' {
+Describe 'Get-EntraSignInConditionalAccessResult.ps1 (static)' {
     # Any parse error recorded when loading the script fails this test.
     It 'parses without errors' {
         $script:ParseErrors | Should -BeNullOrEmpty
@@ -98,7 +98,7 @@ Describe 'Search-EntraIDSignInLogs.ps1 (static)' {
 
 # behavior tests: actually run the script copy, with Get-MgContext and
 # Get-MgAuditLogSignIn mocked so no tenant is needed.
-Describe 'Search-EntraIDSignInLogs.ps1 (behavior)' {
+Describe 'Get-EntraSignInConditionalAccessResult.ps1 (behavior)' {
     # Simulates "no Graph session": Get-MgContext returns nothing.
     Context 'Not connected to Graph' {
         BeforeAll {
