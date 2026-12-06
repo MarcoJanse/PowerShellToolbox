@@ -1,0 +1,56 @@
+name: Bug report
+description: Report a reproducible problem with a script, function, or module.
+title: "[Bug]: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Before submitting, check whether this issue has already been reported. Do not include passwords, tokens, tenant secrets, personal data, or other sensitive information.
+  - type: input
+    id: component
+    attributes:
+      label: Affected script, function, or module
+      description: Include the repository path or command name, if known.
+      placeholder: Scripts/Azure/Example.ps1
+    validations:
+      required: true
+  - type: textarea
+    id: summary
+    attributes:
+      label: Describe the problem
+      description: What happened, and what did you expect to happen?
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: Include the inputs and commands needed to reproduce the problem. Redact sensitive values.
+      placeholder: |
+        1. Run ...
+        2. Provide ...
+        3. Observe ...
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Error message or relevant output
+      description: Paste the complete error or a minimal relevant excerpt. Remove secrets and personal information.
+      render: text
+  - type: input
+    id: powershell-version
+    attributes:
+      label: PowerShell version
+      description: Output of $PSVersionTable.PSVersion and edition, if available.
+      placeholder: 7.4.6 (Core) or 5.1 (Desktop)
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: OS and relevant module versions (for example, Windows 11; Microsoft.Graph 2.x).
+  - type: textarea
+    id: additional-context
+    attributes:
+      label: Additional context
+      description: Add sanitized logs, screenshots, or other context that may help diagnose the problem.

@@ -1,0 +1,46 @@
+name: Feature request
+description: Suggest a capability or improvement to a script, function, or module.
+title: "[Feature]: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Describe the problem or workflow the change would improve. Do not include passwords, tokens, tenant secrets, personal data, or other sensitive information.
+  - type: input
+    id: component
+    attributes:
+      label: Related script, function, or module
+      description: Include the repository path or command name, or say if this is a new capability.
+      placeholder: Modules/Microsoft365/...
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem should this solve?
+      description: Describe the current limitation or use case.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe the behavior or interface you would like.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Any workarounds or alternative approaches you have considered.
+  - type: textarea
+    id: acceptance-criteria
+    attributes:
+      label: Acceptance criteria
+      description: What observable outcomes would make this request complete?
+      placeholder: |
+        - [ ] ...
+        - [ ] ...
+  - type: textarea
+    id: additional-context
+    attributes:
+      label: Additional context
+      description: Examples, sanitized screenshots, or references that help explain the request.

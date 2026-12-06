@@ -1,0 +1,66 @@
+name: Maintenance or security task
+description: Track repository improvements, technical debt, security, CI, testing, or release work.
+title: "[Task]: "
+body:
+  - type: dropdown
+    id: category
+    attributes:
+      label: Category
+      options:
+        - Security
+        - CI or automation
+        - Testing
+        - PowerShell quality
+        - Repository or GitHub configuration
+        - Dependency management
+        - Documentation
+        - Release or packaging
+        - Other maintenance
+    validations:
+      required: true
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal or problem
+      description: Explain what should change and why it matters.
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Proposed scope
+      description: List the expected work or affected areas.
+      placeholder: |
+        - [ ] ...
+        - [ ] ...
+  - type: textarea
+    id: acceptance-criteria
+    attributes:
+      label: Acceptance criteria
+      description: Describe the verifiable conditions for completion.
+      placeholder: |
+        - [ ] ...
+        - [ ] ...
+    validations:
+      required: true
+  - type: dropdown
+    id: priority
+    attributes:
+      label: Suggested priority
+      options:
+        - Not assessed
+        - Low
+        - Medium
+        - High
+        - Urgent
+    validations:
+      required: true
+  - type: textarea
+    id: risks
+    attributes:
+      label: Risks, dependencies, or rollout notes
+      description: Include compatibility, permissions, migration, or deployment considerations.
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context or references
