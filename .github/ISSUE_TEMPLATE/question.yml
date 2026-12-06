@@ -1,0 +1,35 @@
+name: Question
+description: Ask how to use or configure a script, function, or module.
+title: "[Question]: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Check the README and existing issues first. For questions about a live tenant or domain, use sanitized examples only—never post credentials, tokens, personal data, or tenant secrets.
+  - type: input
+    id: component
+    attributes:
+      label: Related script, function, or module
+      description: Include the repository path or command name, if known.
+      placeholder: Scripts/Microsoft365/...
+  - type: textarea
+    id: question
+    attributes:
+      label: What would you like to know?
+      description: Explain what you are trying to do and what is unclear.
+    validations:
+      required: true
+  - type: textarea
+    id: tried
+    attributes:
+      label: What have you tried?
+      description: Include sanitized commands and relevant output.
+  - type: input
+    id: environment
+    attributes:
+      label: PowerShell and environment details
+      description: Include PowerShell edition/version, OS, and relevant module versions.
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
