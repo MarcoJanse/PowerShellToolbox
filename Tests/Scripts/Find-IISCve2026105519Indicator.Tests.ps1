@@ -5,19 +5,20 @@ Pester 6 checks for Find-IISCve2026105519Indicator.ps1. The scanner is not execu
 
 .DESCRIPTION
 These tests parse and inspect the scanner, then execute only isolated helper functions
-extracted from its AST. They never run the scanner or touch IIS or server logs, and need
-no administrator rights. They check syntax, file encoding, parameters, help text, output
-shape, design rules, root selection and duplicate finding handling.
+extracted from its AST, and its log search against a fake log in TestDrive. They never run
+the scanner or touch IIS or server logs, and need no administrator rights. They check syntax, file encoding, parameters, help text, output
+shape, design rules, root selection, log pattern search and duplicate finding handling.
 
 Run:
     Invoke-Pester -Path .\Tests\Scripts\Find-IISCve2026105519Indicator.Tests.ps1 -Output Detailed
 
-Version: 1.0
+Version: 1.1
 Last modified on: 2026-12-11
 By Marco Janse and Claude
 
 Version history:
 1.0 - Initial static version for Find-IISCve2026105519Indicator.ps1 v1.0
+1.1 - Run the log search against a fake log and check case-insensitive findings (script v1.4)
 #>
 
 BeforeAll {
@@ -241,6 +242,66 @@ Describe 'Find-IISCve2026105519Indicator.ps1' {
             $unique.Path | Should -Contain 'C:\sites\other\page.aspx'
             $unique.Check | Should -Contain 'Exposure-FormsAuth'
             $unique.Detail | Should -Contain 'different timestamp'
+        }
+    }
+
+    Context 'Letter case' {
+        It 'treats paths that differ only in letter case as one finding' {
+            . ([scriptblock]::Create($script:HelperFunctionDefinitions['Get-IISCveUniqueFinding']))
+
+            $findings = foreach ($path in 'C:\sites\Lab\web.config', 'C:\sites\lab\web.config') {
+                [PSCustomObject]@{
+                    Computer = 'server1'
+                    Check    = 'Exposure-FormsAuth'
+                    Path     = $path
+                    Detail   = 'authentication mode="Forms"'
+                }
+            }
+
+            $unique = @(Get-IISCveUniqueFinding -Finding $findings)
+
+            $unique.Count | Should -Be 1
+            $unique[0].Path | Should -BeExactly 'C:\sites\Lab\web.config'
+        }
+    }
+
+    Context 'Log search' {
+        It 'searches for each pattern separately' {
+            $assignment = $script:Ast.Find({
+                    param($node)
+                    ($node -is [System.Management.Automation.Language.AssignmentStatementAst]) -and
+                    ($node.Left.Extent.Text -eq '$patterns')
+                }, $true)
+            $command = $script:Ast.Find({
+                    param($node)
+                    ($node -is [System.Management.Automation.Language.CommandAst]) -and
+                    ($node.GetCommandName() -eq 'Select-String')
+                }, $true)
+            $elements = @($command.CommandElements)
+            $argument = $null
+            for ($i = 0; $i -lt $elements.Count - 1; $i++) {
+                if ($elements[$i].Extent.Text -eq '-Pattern') {
+                    $argument = $elements[$i + 1].Extent.Text
+                }
+            }
+            $argument | Should -Not -BeNullOrEmpty
+
+            # One line per pattern, plus a normal request that must not match.
+            $logFile = Join-Path -Path $TestDrive -ChildPath 'fake.log'
+            Set-Content -LiteralPath $logFile -Value @(
+                'GET /app\(a(x))/b/.. - 80'
+                'GET /(S(abc123))/default.aspx - 80'
+                'GET /app/default.aspx - 80'
+            )
+
+            # The argument is inserted as written, so PowerShell binds it as it does in the script.
+            $search = [scriptblock]::Create(@"
+param(`$Path)
+$($assignment.Extent.Text)
+Select-String -LiteralPath `$Path -Pattern $argument
+"@)
+
+            @(& $search $logFile).Count | Should -Be 2
         }
     }
 

@@ -54,7 +54,7 @@ include the full source log line; use Path to review it under the appropriate ac
 Requires: Windows PowerShell 5.1 or later, local administrator rights.
 Read-only: no -WhatIf needed, nothing is modified.
 
-Version: 1.3
+Version: 1.4
 Last modified on: 2026-12-11
 By Marco Janse and Claude
 
@@ -63,6 +63,8 @@ Version history:
 1.1 - Report incomplete scans, reduce log I/O, and avoid returning full log lines
 1.2 - Warn that IIS can log a rewritten path; ignore a missing default HTTPERR folder
 1.3 - Scan all distinct web roots and remove duplicate findings from output
+1.4 - Fix log search that never matched: both patterns were joined into one;
+      remove duplicate findings that differ only in letter case
 #>
 [CmdletBinding()]
 [OutputType([PSCustomObject])]
@@ -121,7 +123,7 @@ function Get-IISCveScanRoot {
         Select-Object -Unique
 }
 
-# Select-Object -Unique compares only the listed properties, preserving distinct findings.
+# Windows paths ignore case, so compare findings case-insensitively. Select-Object -Unique does not.
 function Get-IISCveUniqueFinding {
     [CmdletBinding()]
     [OutputType([PSCustomObject])]
@@ -131,7 +133,14 @@ function Get-IISCveUniqueFinding {
         [PSCustomObject[]]$Finding
     )
 
-    $Finding | Select-Object -Unique -Property Computer, Check, Path, Detail
+    $seen = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    foreach ($item in $Finding) {
+        $key = $item.Computer, $item.Check, $item.Path, $item.Detail -join '|'
+        # HashSet.Add returns $false when the key was seen before; the first spelling is kept.
+        if ($seen.Add($key)) {
+            $item
+        }
+    }
 }
 
 # Reads XML with DTDs and external entity lookups disabled. The IIS configuration files
@@ -277,7 +286,7 @@ Get-ChildItem -LiteralPath $LogPath -Filter '*.log' -Recurse -File -ErrorAction 
         $searchErrors = @()
         # Select-String reads the log once for either pattern; only matching lines are tested further.
         $logMatches = @(
-            Select-String -LiteralPath $log.FullName -Pattern $patterns.Values -Encoding UTF8 -ErrorAction SilentlyContinue -ErrorVariable +searchErrors
+            Select-String -LiteralPath $log.FullName -Pattern @($patterns.Values) -Encoding UTF8 -ErrorAction SilentlyContinue -ErrorVariable +searchErrors
         )
 
         foreach ($match in $logMatches) {
