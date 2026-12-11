@@ -128,14 +128,28 @@ Describe 'Find-IISCve2026105519Indicator.ps1' {
         }
 
         It 'emits the documented checks' -ForEach @(
-            @{ Check = 'PatchStatus' }
+            @{ Check = 'WindowsBuildStatus' }
             @{ Check = 'Exposure-FormsAuth' }
             @{ Check = 'Exposure-AccessRule' }
             @{ Check = 'WebRootChange' }
             @{ Check = 'Log-WafPattern' }
             @{ Check = 'Log-CookielessNested' }
+            @{ Check = 'ScanError' }
         ) {
             $script:ScriptText | Should -Match ([regex]::Escape($Check))
+        }
+
+        It 'does not report the OS build revision as verified patch installation' {
+            $script:ScriptText | Should -Match 'installation and restart are not verified'
+        }
+
+        It 'does not include full log lines in findings' {
+            $script:ScriptText | Should -Not -Match '-Detail\s+\$_\.Line'
+        }
+
+        It 'prohibits DTD processing and external XML resolution' {
+            $script:ScriptText | Should -Match 'DtdProcessing\s*=\s*\[System\.Xml\.DtdProcessing\]::Prohibit'
+            $script:ScriptText | Should -Match 'XmlResolver\s*=\s*\$null'
         }
     }
 
