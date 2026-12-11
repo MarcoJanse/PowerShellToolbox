@@ -20,8 +20,13 @@ only; it does not verify update installation state or restart completion.
 
 Microsoft has published WAF request-pattern guidance and Defender detections, but this
 script does not query Defender telemetry or provide comprehensive compromise detection.
-A hit needs investigation. No hits does NOT prove the server is clean: IIS may log a
-rewritten path, and an access bypass can leave no file or process behind.
+A hit needs investigation. No hits does NOT prove the server is clean, and an access
+bypass can leave no file or process behind.
+
+The Log-* checks are weak. In a lab test on Windows Server 2022 (IIS 10.0), a request
+for /lab/(A(x))/admin/.. was written to the IIS log as /lab/, so neither pattern could
+match it. Review requests to protected paths separately, for example status 200 with
+no user name.
 
 .PARAMETER Since
 Only log files written since this date, and web root files created or modified since this
@@ -49,13 +54,14 @@ include the full source log line; use Path to review it under the appropriate ac
 Requires: Windows PowerShell 5.1 or later, local administrator rights.
 Read-only: no -WhatIf needed, nothing is modified.
 
-Version: 1.1
+Version: 1.2
 Last modified on: 2026-12-11
 By Marco Janse and Claude
 
 Version history:
 1.0 - Initial version
 1.1 - Report incomplete scans, reduce log I/O, and avoid returning full log lines
+1.2 - Warn that IIS can log a rewritten path; ignore a missing default HTTPERR folder
 #>
 [CmdletBinding()]
 [OutputType([PSCustomObject])]
@@ -223,6 +229,7 @@ $patterns = [ordered]@{
     'Log-CookielessNested' = '(?i)(/|%2f)(\(|%28)[a-z](\(|%28)'
 }
 
+Write-Warning -Message 'IIS can log a rewritten path. No Log-* findings does not rule out exploitation.'
 Write-Verbose -Message "Searching log files in: $($LogPath -join ', ')"
 $logCount = 0
 $logEnumerationErrors = @()
@@ -252,6 +259,16 @@ Get-ChildItem -LiteralPath $LogPath -Filter '*.log' -Recurse -File -ErrorAction 
     }
 
 foreach ($scanError in $logEnumerationErrors) {
+    # A new server may have no HTTPERR folder yet. A missing custom -LogPath is still reported.
+    if (
+        -not $PSBoundParameters.ContainsKey('LogPath') -and
+        $scanError.Exception -is [System.Management.Automation.ItemNotFoundException] -and
+        [string]$scanError.TargetObject -like '*\HTTPERR'
+    ) {
+        Write-Verbose -Message "Default log folder not found: $($scanError.TargetObject)"
+        continue
+    }
+
     $errorPath = if ($scanError.TargetObject) { [string]$scanError.TargetObject } else { ($LogPath -join ', ') }
     Get-IISCveHit -Check 'ScanError' -Path $errorPath -Detail "Could not enumerate log path: $($scanError.Exception.Message)"
 }
