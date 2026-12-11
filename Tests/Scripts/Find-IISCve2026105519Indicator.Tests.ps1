@@ -12,13 +12,14 @@ shape, design rules, root selection, log pattern search and duplicate finding ha
 Run:
     Invoke-Pester -Path .\Tests\Scripts\Find-IISCve2026105519Indicator.Tests.ps1 -Output Detailed
 
-Version: 1.1
+Version: 2.0
 Last modified on: 2026-12-11
 By Marco Janse and Claude
 
 Version history:
 1.0 - Initial static version for Find-IISCve2026105519Indicator.ps1 v1.0
 1.1 - Run the log search against a fake log and check case-insensitive findings (script v1.4)
+2.0 - Test statuses and verdict (script v2.0)
 #>
 
 BeforeAll {
@@ -61,7 +62,7 @@ BeforeAll {
             ForEach-Object { $_.GetCommandName() } | Where-Object { $_ })
 
     $script:HelperFunctionDefinitions = @{}
-    foreach ($functionName in 'Get-IISCveScanRoot', 'Get-IISCveUniqueFinding') {
+    foreach ($functionName in 'Get-IISCveScanRoot', 'Get-IISCveUniqueFinding', 'Get-IISCveRow', 'Get-IISCveAssessment', 'Get-IISCveVerdict') {
         $functionAst = $script:Ast.FindAll({
                 param($node)
                 ($node -is [System.Management.Automation.Language.FunctionDefinitionAst]) -and
@@ -107,7 +108,7 @@ Describe 'Find-IISCve2026105519Indicator.ps1' {
         }
 
         It 'exposes exactly the documented parameters (update this test when you add one)' {
-            (($script:ParamNames | Sort-Object) -join ',') | Should -Be 'LogPath,Since'
+            (($script:ParamNames | Sort-Object) -join ',') | Should -Be 'LogPath,PassThru,Since'
         }
 
         It 'validates -LogPath as not null or empty' {
@@ -121,7 +122,7 @@ Describe 'Find-IISCve2026105519Indicator.ps1' {
             $script:Help.Description | Should -Not -BeNullOrEmpty
         }
 
-        It 'documents parameter <_>' -ForEach @('Since', 'LogPath') {
+        It 'documents parameter <_>' -ForEach @('Since', 'LogPath', 'PassThru') {
             $script:Help.Parameters.Keys | Should -Contain $_.ToUpperInvariant()
         }
 
@@ -242,6 +243,44 @@ Describe 'Find-IISCve2026105519Indicator.ps1' {
             $unique.Path | Should -Contain 'C:\sites\other\page.aspx'
             $unique.Check | Should -Contain 'Exposure-FormsAuth'
             $unique.Detail | Should -Contain 'different timestamp'
+        }
+    }
+
+    Context 'Assessment' {
+        BeforeEach {
+            foreach ($name in 'Get-IISCveRow', 'Get-IISCveAssessment', 'Get-IISCveVerdict') {
+                . ([scriptblock]::Create($script:HelperFunctionDefinitions[$name]))
+            }
+        }
+
+        It 'gives <Expected> for <Check> when the build is <State>' -ForEach @(
+            @{ Check = 'WindowsBuildStatus'; State = 'Outdated'; Expected = 'ACTION' }
+            @{ Check = 'WindowsBuildStatus'; State = 'Current'; Expected = 'OK' }
+            @{ Check = 'WindowsBuildStatus'; State = 'Unknown'; Expected = 'INVESTIGATE' }
+            @{ Check = 'Exposure-FormsAuth'; State = 'Outdated'; Expected = 'ACTION' }
+            @{ Check = 'Exposure-FormsAuth'; State = 'Current'; Expected = 'INFO' }
+            @{ Check = 'WebRootChange'; State = 'Current'; Expected = 'INVESTIGATE' }
+            @{ Check = 'Log-WafPattern'; State = 'Current'; Expected = 'INVESTIGATE' }
+            @{ Check = 'ScanError'; State = 'Current'; Expected = 'INCOMPLETE' }
+        ) {
+            $finding = [PSCustomObject]@{ Computer = 'server1'; Check = $Check; Path = 'x'; Detail = 'y' }
+
+            $rows = @(Get-IISCveAssessment -Finding $finding -BuildState $State -IisFound $true -LogFileCount 1 -ComputerName $finding.Computer)
+
+            $rows[0].Status | Should -Be $Expected
+            $rows[0].Action | Should -Not -BeNullOrEmpty
+        }
+
+        It 'reports no action for a current server without findings' {
+            $rows = @(Get-IISCveAssessment -Finding @() -BuildState 'Current' -IisFound $true -LogFileCount 1)
+
+            Get-IISCveVerdict -Assessment $rows | Should -Be 'NO ACTION FOUND'
+        }
+
+        It 'reports an incomplete scan when no logs were found' {
+            $rows = @(Get-IISCveAssessment -Finding @() -BuildState 'Current' -IisFound $true -LogFileCount 0)
+
+            Get-IISCveVerdict -Assessment $rows | Should -Be 'SCAN INCOMPLETE'
         }
     }
 
