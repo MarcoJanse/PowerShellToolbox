@@ -1,24 +1,25 @@
 ﻿#Requires -Modules @{ ModuleName = 'Pester'; ModuleVersion = '6.0.0' }
 <#
 .SYNOPSIS
-Simple Pester 6 checks for Find-IISCve2026105519Indicator.ps1. Nothing is executed.
+Pester 6 checks for Find-IISCve2026105519Indicator.ps1. The scanner is not executed.
 
 .DESCRIPTION
-These tests only READ the script (parse it and inspect it). They never run it, never
-touch IIS, logs or the file system of the server, and need no administrator rights.
-They guard against the things that most often break when the script is edited: syntax,
-file encoding, parameters, help text, version header, output columns and the
-read-only design.
+These tests parse and inspect the scanner, then execute only isolated helper functions
+extracted from its AST, and its log search against a fake log in TestDrive. They never run
+the scanner or touch IIS or server logs, and need no administrator rights. They check syntax, file encoding, parameters, help text, output
+shape, design rules, root selection, log pattern search and duplicate finding handling.
 
 Run:
     Invoke-Pester -Path .\Tests\Scripts\Find-IISCve2026105519Indicator.Tests.ps1 -Output Detailed
 
-Version: 1.0
+Version: 2.0
 Last modified on: 2026-12-11
 By Marco Janse and Claude
 
 Version history:
 1.0 - Initial static version for Find-IISCve2026105519Indicator.ps1 v1.0
+1.1 - Run the log search against a fake log and check case-insensitive findings (script v1.4)
+2.0 - Test statuses and verdict (script v2.0)
 #>
 
 BeforeAll {
@@ -59,6 +60,19 @@ BeforeAll {
 
     $script:CommandNames = @($script:Ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.CommandAst] }, $true) |
             ForEach-Object { $_.GetCommandName() } | Where-Object { $_ })
+
+    $script:HelperFunctionDefinitions = @{}
+    foreach ($functionName in 'Get-IISCveScanRoot', 'Get-IISCveUniqueFinding', 'Get-IISCveRow', 'Get-IISCveAssessment', 'Get-IISCveVerdict') {
+        $functionAst = $script:Ast.FindAll({
+                param($node)
+                ($node -is [System.Management.Automation.Language.FunctionDefinitionAst]) -and
+                ($node.Name -eq $functionName)
+            }, $true) | Select-Object -First 1
+        if (-not $functionAst) {
+            throw "Helper function '$functionName' not found in '$script:ScriptPath'."
+        }
+        $script:HelperFunctionDefinitions[$functionName] = $functionAst.Extent.Text
+    }
 }
 
 Describe 'Find-IISCve2026105519Indicator.ps1' {
@@ -94,7 +108,7 @@ Describe 'Find-IISCve2026105519Indicator.ps1' {
         }
 
         It 'exposes exactly the documented parameters (update this test when you add one)' {
-            (($script:ParamNames | Sort-Object) -join ',') | Should -Be 'LogPath,Since'
+            (($script:ParamNames | Sort-Object) -join ',') | Should -Be 'LogPath,PassThru,Since'
         }
 
         It 'validates -LogPath as not null or empty' {
@@ -108,7 +122,7 @@ Describe 'Find-IISCve2026105519Indicator.ps1' {
             $script:Help.Description | Should -Not -BeNullOrEmpty
         }
 
-        It 'documents parameter <_>' -ForEach @('Since', 'LogPath') {
+        It 'documents parameter <_>' -ForEach @('Since', 'LogPath', 'PassThru') {
             $script:Help.Parameters.Keys | Should -Contain $_.ToUpperInvariant()
         }
 
@@ -150,6 +164,183 @@ Describe 'Find-IISCve2026105519Indicator.ps1' {
         It 'prohibits DTD processing and external XML resolution' {
             $script:ScriptText | Should -Match 'DtdProcessing\s*=\s*\[System\.Xml\.DtdProcessing\]::Prohibit'
             $script:ScriptText | Should -Match 'XmlResolver\s*=\s*\$null'
+        }
+    }
+
+    Context 'Scan helpers' {
+        It 'keeps nested roots and sibling-prefix paths while removing exact duplicates' {
+            . ([scriptblock]::Create($script:HelperFunctionDefinitions['Get-IISCveScanRoot']))
+
+            $roots = @(
+                Get-IISCveScanRoot -Root @(
+                    'C:\sites'
+                    'C:\sites\app'
+                    'C:\sites2'
+                    'D:\other'
+                    'C:\sites'
+                )
+            )
+
+            $roots.Count | Should -Be 4
+            $roots | Should -Contain 'C:\sites'
+            $roots | Should -Contain 'C:\sites\app'
+            $roots | Should -Contain 'C:\sites2'
+            $roots | Should -Contain 'D:\other'
+        }
+
+        It 'returns no roots for empty or blank input' {
+            . ([scriptblock]::Create($script:HelperFunctionDefinitions['Get-IISCveScanRoot']))
+
+            @(Get-IISCveScanRoot -Root @('', '  ')).Count | Should -Be 0
+        }
+
+        It 'removes duplicate findings but preserves distinct paths and checks' {
+            . ([scriptblock]::Create($script:HelperFunctionDefinitions['Get-IISCveUniqueFinding']))
+
+            $first = [PSCustomObject]@{
+                Computer = 'server1'
+                Check    = 'WebRootChange'
+                Path     = 'C:\sites\app\page.aspx'
+                Detail   = 'recent change'
+            }
+            $duplicate = [PSCustomObject]@{
+                Computer = 'server1'
+                Check    = 'WebRootChange'
+                Path     = 'C:\sites\app\page.aspx'
+                Detail   = 'recent change'
+            }
+            $differentPath = [PSCustomObject]@{
+                Computer = 'server1'
+                Check    = 'WebRootChange'
+                Path     = 'C:\sites\other\page.aspx'
+                Detail   = 'recent change'
+            }
+            $differentCheck = [PSCustomObject]@{
+                Computer = 'server1'
+                Check    = 'Exposure-FormsAuth'
+                Path     = 'C:\sites\app\page.aspx'
+                Detail   = 'recent change'
+            }
+            $differentDetail = [PSCustomObject]@{
+                Computer = 'server1'
+                Check    = 'WebRootChange'
+                Path     = 'C:\sites\app\page.aspx'
+                Detail   = 'different timestamp'
+            }
+
+            $unique = @(
+                Get-IISCveUniqueFinding -Finding @(
+                    $first
+                    $duplicate
+                    $differentPath
+                    $differentCheck
+                    $differentDetail
+                )
+            )
+
+            $unique.Count | Should -Be 4
+            ($unique[0].PSObject.Properties.Name -join ',') | Should -Be 'Computer,Check,Path,Detail'
+            $unique.Path | Should -Contain 'C:\sites\other\page.aspx'
+            $unique.Check | Should -Contain 'Exposure-FormsAuth'
+            $unique.Detail | Should -Contain 'different timestamp'
+        }
+    }
+
+    Context 'Assessment' {
+        BeforeEach {
+            foreach ($name in 'Get-IISCveRow', 'Get-IISCveAssessment', 'Get-IISCveVerdict') {
+                . ([scriptblock]::Create($script:HelperFunctionDefinitions[$name]))
+            }
+        }
+
+        It 'gives <Expected> for <Check> when the build is <State>' -ForEach @(
+            @{ Check = 'WindowsBuildStatus'; State = 'Outdated'; Expected = 'ACTION' }
+            @{ Check = 'WindowsBuildStatus'; State = 'Current'; Expected = 'OK' }
+            @{ Check = 'WindowsBuildStatus'; State = 'Unknown'; Expected = 'INVESTIGATE' }
+            @{ Check = 'Exposure-FormsAuth'; State = 'Outdated'; Expected = 'ACTION' }
+            @{ Check = 'Exposure-FormsAuth'; State = 'Current'; Expected = 'INFO' }
+            @{ Check = 'WebRootChange'; State = 'Current'; Expected = 'INVESTIGATE' }
+            @{ Check = 'Log-WafPattern'; State = 'Current'; Expected = 'INVESTIGATE' }
+            @{ Check = 'ScanError'; State = 'Current'; Expected = 'INCOMPLETE' }
+        ) {
+            $finding = [PSCustomObject]@{ Computer = 'server1'; Check = $Check; Path = 'x'; Detail = 'y' }
+
+            $rows = @(Get-IISCveAssessment -Finding $finding -BuildState $State -IisFound $true -LogFileCount 1 -ComputerName $finding.Computer)
+
+            $rows[0].Status | Should -Be $Expected
+            $rows[0].Action | Should -Not -BeNullOrEmpty
+        }
+
+        It 'reports no action for a current server without findings' {
+            $rows = @(Get-IISCveAssessment -Finding @() -BuildState 'Current' -IisFound $true -LogFileCount 1)
+
+            Get-IISCveVerdict -Assessment $rows | Should -Be 'NO ACTION FOUND'
+        }
+
+        It 'reports an incomplete scan when no logs were found' {
+            $rows = @(Get-IISCveAssessment -Finding @() -BuildState 'Current' -IisFound $true -LogFileCount 0)
+
+            Get-IISCveVerdict -Assessment $rows | Should -Be 'SCAN INCOMPLETE'
+        }
+    }
+
+    Context 'Letter case' {
+        It 'treats paths that differ only in letter case as one finding' {
+            . ([scriptblock]::Create($script:HelperFunctionDefinitions['Get-IISCveUniqueFinding']))
+
+            $findings = foreach ($path in 'C:\sites\Lab\web.config', 'C:\sites\lab\web.config') {
+                [PSCustomObject]@{
+                    Computer = 'server1'
+                    Check    = 'Exposure-FormsAuth'
+                    Path     = $path
+                    Detail   = 'authentication mode="Forms"'
+                }
+            }
+
+            $unique = @(Get-IISCveUniqueFinding -Finding $findings)
+
+            $unique.Count | Should -Be 1
+            $unique[0].Path | Should -BeExactly 'C:\sites\Lab\web.config'
+        }
+    }
+
+    Context 'Log search' {
+        It 'searches for each pattern separately' {
+            $assignment = $script:Ast.Find({
+                    param($node)
+                    ($node -is [System.Management.Automation.Language.AssignmentStatementAst]) -and
+                    ($node.Left.Extent.Text -eq '$patterns')
+                }, $true)
+            $command = $script:Ast.Find({
+                    param($node)
+                    ($node -is [System.Management.Automation.Language.CommandAst]) -and
+                    ($node.GetCommandName() -eq 'Select-String')
+                }, $true)
+            $elements = @($command.CommandElements)
+            $argument = $null
+            for ($i = 0; $i -lt $elements.Count - 1; $i++) {
+                if ($elements[$i].Extent.Text -eq '-Pattern') {
+                    $argument = $elements[$i + 1].Extent.Text
+                }
+            }
+            $argument | Should -Not -BeNullOrEmpty
+
+            # One line per pattern, plus a normal request that must not match.
+            $logFile = Join-Path -Path $TestDrive -ChildPath 'fake.log'
+            Set-Content -LiteralPath $logFile -Value @(
+                'GET /app\(a(x))/b/.. - 80'
+                'GET /(S(abc123))/default.aspx - 80'
+                'GET /app/default.aspx - 80'
+            )
+
+            # The argument is inserted as written, so PowerShell binds it as it does in the script.
+            $search = [scriptblock]::Create(@"
+param(`$Path)
+$($assignment.Extent.Text)
+Select-String -LiteralPath `$Path -Pattern $argument
+"@)
+
+            @(& $search $logFile).Count | Should -Be 2
         }
     }
 
