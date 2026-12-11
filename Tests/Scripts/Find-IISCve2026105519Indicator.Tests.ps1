@@ -1,14 +1,13 @@
 ﻿#Requires -Modules @{ ModuleName = 'Pester'; ModuleVersion = '6.0.0' }
 <#
 .SYNOPSIS
-Simple Pester 6 checks for Find-IISCve2026105519Indicator.ps1. Nothing is executed.
+Pester 6 checks for Find-IISCve2026105519Indicator.ps1. The scanner is not executed.
 
 .DESCRIPTION
-These tests only READ the script (parse it and inspect it). They never run it, never
-touch IIS, logs or the file system of the server, and need no administrator rights.
-They guard against the things that most often break when the script is edited: syntax,
-file encoding, parameters, help text, version header, output columns and the
-read-only design.
+These tests parse and inspect the scanner, then execute only isolated helper functions
+extracted from its AST. They never run the scanner or touch IIS or server logs, and need
+no administrator rights. They check syntax, file encoding, parameters, help text, output
+shape, design rules, root selection and duplicate finding handling.
 
 Run:
     Invoke-Pester -Path .\Tests\Scripts\Find-IISCve2026105519Indicator.Tests.ps1 -Output Detailed
@@ -59,6 +58,19 @@ BeforeAll {
 
     $script:CommandNames = @($script:Ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.CommandAst] }, $true) |
             ForEach-Object { $_.GetCommandName() } | Where-Object { $_ })
+
+    $script:HelperFunctionDefinitions = @{}
+    foreach ($functionName in 'Get-IISCveScanRoot', 'Get-IISCveUniqueFinding') {
+        $functionAst = $script:Ast.FindAll({
+                param($node)
+                ($node -is [System.Management.Automation.Language.FunctionDefinitionAst]) -and
+                ($node.Name -eq $functionName)
+            }, $true) | Select-Object -First 1
+        if (-not $functionAst) {
+            throw "Helper function '$functionName' not found in '$script:ScriptPath'."
+        }
+        $script:HelperFunctionDefinitions[$functionName] = $functionAst.Extent.Text
+    }
 }
 
 Describe 'Find-IISCve2026105519Indicator.ps1' {
@@ -150,6 +162,85 @@ Describe 'Find-IISCve2026105519Indicator.ps1' {
         It 'prohibits DTD processing and external XML resolution' {
             $script:ScriptText | Should -Match 'DtdProcessing\s*=\s*\[System\.Xml\.DtdProcessing\]::Prohibit'
             $script:ScriptText | Should -Match 'XmlResolver\s*=\s*\$null'
+        }
+    }
+
+    Context 'Scan helpers' {
+        It 'keeps nested roots and sibling-prefix paths while removing exact duplicates' {
+            . ([scriptblock]::Create($script:HelperFunctionDefinitions['Get-IISCveScanRoot']))
+
+            $roots = @(
+                Get-IISCveScanRoot -Root @(
+                    'C:\sites'
+                    'C:\sites\app'
+                    'C:\sites2'
+                    'D:\other'
+                    'C:\sites'
+                )
+            )
+
+            $roots.Count | Should -Be 4
+            $roots | Should -Contain 'C:\sites'
+            $roots | Should -Contain 'C:\sites\app'
+            $roots | Should -Contain 'C:\sites2'
+            $roots | Should -Contain 'D:\other'
+        }
+
+        It 'returns no roots for empty or blank input' {
+            . ([scriptblock]::Create($script:HelperFunctionDefinitions['Get-IISCveScanRoot']))
+
+            @(Get-IISCveScanRoot -Root @('', '  ')).Count | Should -Be 0
+        }
+
+        It 'removes duplicate findings but preserves distinct paths and checks' {
+            . ([scriptblock]::Create($script:HelperFunctionDefinitions['Get-IISCveUniqueFinding']))
+
+            $first = [PSCustomObject]@{
+                Computer = 'server1'
+                Check    = 'WebRootChange'
+                Path     = 'C:\sites\app\page.aspx'
+                Detail   = 'recent change'
+            }
+            $duplicate = [PSCustomObject]@{
+                Computer = 'server1'
+                Check    = 'WebRootChange'
+                Path     = 'C:\sites\app\page.aspx'
+                Detail   = 'recent change'
+            }
+            $differentPath = [PSCustomObject]@{
+                Computer = 'server1'
+                Check    = 'WebRootChange'
+                Path     = 'C:\sites\other\page.aspx'
+                Detail   = 'recent change'
+            }
+            $differentCheck = [PSCustomObject]@{
+                Computer = 'server1'
+                Check    = 'Exposure-FormsAuth'
+                Path     = 'C:\sites\app\page.aspx'
+                Detail   = 'recent change'
+            }
+            $differentDetail = [PSCustomObject]@{
+                Computer = 'server1'
+                Check    = 'WebRootChange'
+                Path     = 'C:\sites\app\page.aspx'
+                Detail   = 'different timestamp'
+            }
+
+            $unique = @(
+                Get-IISCveUniqueFinding -Finding @(
+                    $first
+                    $duplicate
+                    $differentPath
+                    $differentCheck
+                    $differentDetail
+                )
+            )
+
+            $unique.Count | Should -Be 4
+            ($unique[0].PSObject.Properties.Name -join ',') | Should -Be 'Computer,Check,Path,Detail'
+            $unique.Path | Should -Contain 'C:\sites\other\page.aspx'
+            $unique.Check | Should -Contain 'Exposure-FormsAuth'
+            $unique.Detail | Should -Contain 'different timestamp'
         }
     }
 

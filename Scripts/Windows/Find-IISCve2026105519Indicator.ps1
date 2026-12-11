@@ -54,7 +54,7 @@ include the full source log line; use Path to review it under the appropriate ac
 Requires: Windows PowerShell 5.1 or later, local administrator rights.
 Read-only: no -WhatIf needed, nothing is modified.
 
-Version: 1.2
+Version: 1.3
 Last modified on: 2026-12-11
 By Marco Janse and Claude
 
@@ -62,6 +62,7 @@ Version history:
 1.0 - Initial version
 1.1 - Report incomplete scans, reduce log I/O, and avoid returning full log lines
 1.2 - Warn that IIS can log a rewritten path; ignore a missing default HTTPERR folder
+1.3 - Scan all distinct web roots and remove duplicate findings from output
 #>
 [CmdletBinding()]
 [OutputType([PSCustomObject])]
@@ -76,6 +77,9 @@ param(
         (Join-Path -Path $env:SystemRoot -ChildPath 'System32\LogFiles\HTTPERR')
     )
 )
+
+# Findings are buffered so overlapping roots can be scanned without duplicating output.
+$script:Findings = [System.Collections.Generic.List[object]]::new()
 
 # Creates a consistent pipeline finding; this helper does not change system state.
 function Get-IISCveHit {
@@ -93,12 +97,41 @@ function Get-IISCveHit {
         [string]$Detail
     )
 
-    [PSCustomObject]@{
+    $finding = [PSCustomObject]@{
         Computer = $env:COMPUTERNAME
         Check    = $Check
         Path     = $Path
         Detail   = $Detail
     }
+    [void]$script:Findings.Add($finding)
+}
+
+# Keep nested roots so reparse points or other traversal boundaries cannot hide their contents.
+function Get-IISCveScanRoot {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [Parameter()]
+        [AllowEmptyCollection()]
+        [string[]]$Root
+    )
+
+    $Root |
+        Where-Object -FilterScript { -not [string]::IsNullOrWhiteSpace($_) } |
+        Select-Object -Unique
+}
+
+# Select-Object -Unique compares only the listed properties, preserving distinct findings.
+function Get-IISCveUniqueFinding {
+    [CmdletBinding()]
+    [OutputType([PSCustomObject])]
+    param(
+        [Parameter()]
+        [AllowEmptyCollection()]
+        [PSCustomObject[]]$Finding
+    )
+
+    $Finding | Select-Object -Unique -Property Computer, Check, Path, Detail
 }
 
 # Reads XML with DTDs and external entity lookups disabled. The IIS configuration files
@@ -171,7 +204,7 @@ if (Test-Path -LiteralPath $configPath -PathType Leaf) {
             $xml.SelectNodes('//sites/site/application/virtualDirectory') |
                 # IIS stores paths with variables such as %SystemDrive%; expand them before scanning.
                 ForEach-Object -Process { [Environment]::ExpandEnvironmentVariables($_.physicalPath) } |
-                Sort-Object -Unique
+                Sort-Object
         )
     }
     catch {
@@ -182,8 +215,10 @@ else {
     Write-Warning -Message 'applicationHost.config not found; web roots not checked.'
 }
 
+$scanRoots = @(Get-IISCveScanRoot -Root $roots)
+
 $extensions = '.aspx', '.ashx', '.asmx', '.asp', '.config', '.dll'
-foreach ($root in $roots) {
+foreach ($root in $scanRoots) {
     Write-Verbose -Message "Checking web root: $root"
     # Stream files to avoid holding the whole web tree in memory. Capture access errors
     # so they can be reported as ScanError findings after enumeration completes.
@@ -276,3 +311,5 @@ foreach ($scanError in $logEnumerationErrors) {
 if ($logCount -eq 0) {
     Write-Warning -Message "No log files found since $Since. Check -LogPath (custom log folders)."
 }
+
+Get-IISCveUniqueFinding -Finding $script:Findings.ToArray()
